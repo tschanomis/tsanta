@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { requireUser } from "@/lib/auth";
+import { notifyItemChanged } from "@/lib/item-events";
 import { createOwnItem, updateOwnItem, deleteOwnItem, setItemReservation, moveOwnItem } from "@/lib/data/items";
 
 export type ItemState = { error: string; success: boolean };
@@ -67,6 +68,7 @@ export async function reorderItems(sourceId: string, targetId: string): Promise<
     const userId = await moveOwnItem(sourceId, targetId);
     if (!userId) return { error: "La liste a changé. Réessaie avec les éléments actuels.", success: false };
     revalidatePath(`/utilisateurs/${userId}`);
+    notifyItemChanged(userId);
     return { error: "", success: true };
   } catch {
     return { error: "Impossible d’enregistrer le déplacement. Réessaie plus tard.", success: false };
@@ -87,6 +89,7 @@ export async function editItem(_: ItemState, form: FormData): Promise<ItemState>
     const userId = await updateOwnItem(id, fields.description, fields.url, typeof title === "string" ? title.trim() : null);
     if (!userId) return { error: "Cadeaux introuvables ou non autorisés.", success: false };
     revalidatePath(`/utilisateurs/${userId}`);
+    notifyItemChanged(userId);
     return { error: "", success: true };
   } catch {
     return { error: "Impossible de modifier ces cadeaux. Réessaie plus tard.", success: false };
@@ -121,6 +124,7 @@ export async function reserveItem(_: ItemState, form: FormData): Promise<ItemSta
       return { error: "Ce cadeau est déjà réservé ou n’est plus disponible.", success: false };
     }
     revalidatePath(`/utilisateurs/${userId}`);
+    notifyItemChanged(userId);
     return { error: "", success: true };
   } catch {
     return { error: "Impossible de modifier la réservation. Réessaie plus tard.", success: false };

@@ -6,6 +6,7 @@ import { getUserProfile } from "@/lib/data/users";
 import { getUserItems } from "@/lib/data/items";
 import { AddItemDialog } from "@/components/add-item-dialog";
 import { ItemReservation } from "@/components/item-reservation";
+import { LiveItemUpdates } from "@/components/live-item-updates";
 import { ItemControls } from "@/components/item-controls";
 import { SortableItemList } from "@/components/sortable-item-list";
 
@@ -67,6 +68,7 @@ async function UserList({ params }: UserPageProps) {
 
   return (
     <main className="flex flex-1 justify-center px-5 py-8 text-zinc-100 sm:py-12">
+      <LiveItemUpdates ownerId={owner.id} />
       <section className="w-full max-w-4xl">
         <p className="mb-4 font-mono text-xs uppercase tracking-[0.25em] text-pink-400">
           Liste de cadeaux
