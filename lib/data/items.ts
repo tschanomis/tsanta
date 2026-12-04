@@ -67,31 +67,33 @@ export async function createOwnItem(title: string, description: string | null, u
 
 export async function updateOwnItem(id: string, description: string | null, url: string[], title: string | null) {
   const user = await requireUser();
-  const result = await database().query(
-    "UPDATE items SET description = $1, url = $2, title = COALESCE($5, title) WHERE id = $3 AND user_id = $4 RETURNING id",
+  const result = await database().query<{ title: string; is_section: boolean }>(
+    "UPDATE items SET description = $1, url = $2, title = COALESCE($5, title) WHERE id = $3 AND user_id = $4 RETURNING title, (description IS NULL AND cardinality(url) = 0) AS is_section",
     [description, url, id, user.id, title],
   );
-  return result.rows.length ? user.id : null;
+  return result.rows[0] ?? null;
 }
 
 export async function deleteOwnItem(id: string) {
   const user = await requireUser();
-  const result = await database().query(
-    "DELETE FROM items WHERE id = $1 AND user_id = $2 RETURNING id",
+  const result = await database().query<{ title: string; is_section: boolean }>(
+    "DELETE FROM items WHERE id = $1 AND user_id = $2 RETURNING title, (description IS NULL AND cardinality(url) = 0) AS is_section",
     [id, user.id],
   );
-  return result.rows.length ? user.id : null;
+  return result.rows[0] ?? null;
 }
 
 export async function setItemReservation(id: string, checked: boolean) {
   const user = await requireUser();
-  const result = await database().query<{ user_id: string }>(
+  const result = await database().query<{ user_id: string; title: string; owner_name: string }>(
     `UPDATE items SET reserved_by = CASE WHEN $3::boolean THEN $2::uuid ELSE NULL END
-     WHERE id = $1 AND user_id <> $2
+     FROM users AS owner
+     WHERE items.id = $1 AND items.user_id <> $2 AND owner.id = items.user_id
        AND (description IS NOT NULL OR cardinality(url) > 0)
        AND (reserved_by = $2 OR ($3::boolean AND reserved_by IS NULL))
-     RETURNING user_id`,
+     RETURNING items.user_id, items.title,
+       COALESCE(NULLIF(trim(owner.name), ''), 'Nom non renseigné') AS owner_name`,
     [id, user.id, checked],
   );
-  return result.rows[0]?.user_id ?? null;
+  return result.rows[0] ?? null;
 }

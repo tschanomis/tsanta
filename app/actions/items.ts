@@ -3,12 +3,13 @@
 import { revalidatePath } from "next/cache";
 import { requireUser } from "@/lib/auth";
 import { notifyItemChanged } from "@/lib/item-events";
+import { notifyItemActivity } from "@/lib/item-notifications";
 import { createOwnItem, updateOwnItem, deleteOwnItem, setItemReservation, moveOwnItem } from "@/lib/data/items";
 
 export type ItemState = { error: string; success: boolean };
 
 export async function addItem(_: ItemState, form: FormData): Promise<ItemState> {
-  await requireUser();
+  const actor = await requireUser();
   const title = form.get("title");
   if (typeof title !== "string" || !title.trim() || title.trim().length > 100) {
     return { error: "Saisis un titre de 1 à 100 caractères.", success: false };
@@ -22,6 +23,10 @@ export async function addItem(_: ItemState, form: FormData): Promise<ItemState> 
     return { error: "Impossible d’ajouter ce cadeau. Réessaie plus tard.", success: false };
   }
   revalidatePath(`/utilisateurs/${userId}`);
+  notifyItemChanged(userId);
+  if (fields.description !== null || fields.url.length > 0) {
+    notifyItemActivity(actor, "added", title.trim(), { ownerId: userId, isSection: false });
+  }
   return { error: "", success: true };
 }
 
@@ -76,7 +81,7 @@ export async function reorderItems(sourceId: string, targetId: string): Promise<
 }
 
 export async function editItem(_: ItemState, form: FormData): Promise<ItemState> {
-  await requireUser();
+  const actor = await requireUser();
   const id = itemId(form);
   if (!id) return { error: "Cadeaux invalides.", success: false };
   const title = form.get("title");
@@ -86,10 +91,11 @@ export async function editItem(_: ItemState, form: FormData): Promise<ItemState>
   const fields = optionalFields(form);
   if ("error" in fields) return fields;
   try {
-    const userId = await updateOwnItem(id, fields.description, fields.url, typeof title === "string" ? title.trim() : null);
-    if (!userId) return { error: "Cadeaux introuvables ou non autorisés.", success: false };
-    revalidatePath(`/utilisateurs/${userId}`);
-    notifyItemChanged(userId);
+    const item = await updateOwnItem(id, fields.description, fields.url, typeof title === "string" ? title.trim() : null);
+    if (!item) return { error: "Cadeaux introuvables ou non autorisés.", success: false };
+    revalidatePath(`/utilisateurs/${actor.id}`);
+    notifyItemChanged(actor.id);
+    notifyItemActivity(actor, "edited", item.title, { ownerId: actor.id, isSection: item.is_section });
     return { error: "", success: true };
   } catch {
     return { error: "Impossible de modifier ces cadeaux. Réessaie plus tard.", success: false };
@@ -97,13 +103,15 @@ export async function editItem(_: ItemState, form: FormData): Promise<ItemState>
 }
 
 export async function removeItem(_: ItemState, form: FormData): Promise<ItemState> {
-  await requireUser();
+  const actor = await requireUser();
   const id = itemId(form);
   if (!id) return { error: "Cadeaux invalides.", success: false };
   try {
-    const userId = await deleteOwnItem(id);
-    if (!userId) return { error: "Cadeaux introuvables ou non autorisés.", success: false };
-    revalidatePath(`/utilisateurs/${userId}`);
+    const item = await deleteOwnItem(id);
+    if (!item) return { error: "Cadeaux introuvables ou non autorisés.", success: false };
+    revalidatePath(`/utilisateurs/${actor.id}`);
+    notifyItemChanged(actor.id);
+    notifyItemActivity(actor, "deleted", item.title, { ownerId: actor.id, isSection: item.is_section });
     return { error: "", success: true };
   } catch {
     return { error: "Impossible de supprimer ces cadeaux. Réessaie plus tard.", success: false };
@@ -111,20 +119,24 @@ export async function removeItem(_: ItemState, form: FormData): Promise<ItemStat
 }
 
 export async function reserveItem(_: ItemState, form: FormData): Promise<ItemState> {
-  await requireUser();
+  const actor = await requireUser();
   const id = itemId(form);
   const checked = form.get("checked");
   if (!id || (checked !== "true" && checked !== "false")) {
     return { error: "Réservation invalide.", success: false };
   }
   try {
-    const userId = await setItemReservation(id, checked === "true");
-    if (!userId) {
+    const item = await setItemReservation(id, checked === "true");
+    if (!item) {
       revalidatePath("/utilisateurs/[id]", "page");
       return { error: "Ce cadeau est déjà réservé ou n’est plus disponible.", success: false };
     }
-    revalidatePath(`/utilisateurs/${userId}`);
-    notifyItemChanged(userId);
+    revalidatePath(`/utilisateurs/${item.user_id}`);
+    notifyItemChanged(item.user_id);
+    notifyItemActivity(actor, checked === "true" ? "reserved" : "released", item.title, {
+      ownerId: item.user_id,
+      ownerName: item.owner_name,
+    });
     return { error: "", success: true };
   } catch {
     return { error: "Impossible de modifier la réservation. Réessaie plus tard.", success: false };

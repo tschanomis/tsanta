@@ -4,6 +4,7 @@ import { Suspense, useId } from "react";
 import { currentUser } from "@/lib/auth";
 import { logout } from "@/app/auth-actions";
 import { SuggestionsLink } from "@/components/suggestions-link";
+import { NotificationBell } from "@/components/notification-bell";
 import Link from "next/link";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
@@ -27,7 +28,12 @@ async function AccountNavigation() {
   const user = await currentUser();
   if (!user) return null;
 
-  return <AccountMenu name={user.name?.trim() || user.email} email={user.email} />;
+  return (
+    <div className="flex items-center gap-3">
+      <NotificationBell key={user.id} userId={user.id} />
+      <AccountMenu name={user.name?.trim() || user.email} email={user.email} />
+    </div>
+  );
 }
 
 function AccountMenu({ name, email }: { name: string; email: string }) {
