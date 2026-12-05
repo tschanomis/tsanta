@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { ItemNotification } from "@/lib/item-notifications";
+import { themes } from "@/app/suggestions/themes";
+import type { ItemNotification, Notification } from "@/lib/item-notifications";
 
 const verbs = {
   added: "a ajouté",
@@ -12,13 +13,23 @@ const verbs = {
   released: "a libéré",
 } satisfies Record<ItemNotification["action"], string>;
 
+function notificationMessage(notification: Notification) {
+  if ("theme" in notification) {
+    return <><strong>{notification.actor}</strong> a publié un message dans les suggestions « {themes[notification.theme]} ».</>;
+  }
+
+  const { actor, action, title, ownerName, isSection } = notification;
+  const itemLabel = isSection === undefined ? "" : isSection ? " la section" : " le cadeau";
+  return <><strong>{actor}</strong> {verbs[action]}{itemLabel} « {title} »{ownerName && <> chez <strong>{ownerName}</strong></>}.</>;
+}
+
 export function NotificationBell({ userId }: { userId: string }) {
   const panel = useRef<HTMLDetailsElement>(null);
   const history = useRef<HTMLUListElement>(null);
   const seen = useRef(new Set<string>());
   const read = useRef(new Set<string>());
   const storageKey = "santa:notifications:read:" + userId;
-  const [entries, setEntries] = useState<(ItemNotification & { id: string; ownerId?: string })[]>([]);
+  const [entries, setEntries] = useState<(Notification & { id: string })[]>([]);
   const [unread, setUnread] = useState(0);
   const [disconnected, setDisconnected] = useState(false);
 
@@ -57,7 +68,7 @@ export function NotificationBell({ userId }: { userId: string }) {
           break;
         }
       }
-      const notification: ItemNotification & { ownerId?: string } = JSON.parse(event.data);
+      const notification: Notification = JSON.parse(event.data);
       const entry = { ...notification, id };
       setEntries((previous) => [entry, ...previous].slice(0, 20));
       if (panel.current?.open) {
@@ -101,18 +112,17 @@ export function NotificationBell({ userId }: { userId: string }) {
         {disconnected && <p role="status" className="mt-2 text-amber-300">Connexion aux notifications interrompue.</p>}
         <ul ref={history} role="log" aria-label="Activité récente" className="mt-2 max-h-72 divide-y divide-zinc-700 overflow-y-auto">
           {entries.length === 0 && <li className="py-2 text-zinc-400">Aucune notification pour le moment.</li>}
-          {entries.map(({ id, actor, action, title, ownerName, ownerId, isSection }) => {
-            const itemLabel = isSection === undefined ? "" : isSection ? " la section" : " le cadeau";
-            const message = <><strong>{actor}</strong> {verbs[action]}{itemLabel} « {title} »{ownerName && <> chez <strong>{ownerName}</strong></>}.</>;
+          {entries.map((entry) => {
+            const href = "theme" in entry
+              ? { pathname: "/suggestions", query: { theme: entry.theme } }
+              : `/utilisateurs/${entry.ownerId}`;
             return (
-              <li key={id} className="wrap-break-word">
-                {ownerId ? (
-                  <Link href={`/utilisateurs/${ownerId}`} className="block rounded py-2 hover:bg-zinc-800" onClick={() => {
-                    if (panel.current) panel.current.open = false;
-                  }}>
-                    {message}
-                  </Link>
-                ) : <div className="py-2">{message}</div>}
+              <li key={entry.id} className="wrap-break-word">
+                <Link href={href} className="block rounded py-2 hover:bg-zinc-800" onClick={() => {
+                  if (panel.current) panel.current.open = false;
+                }}>
+                  {notificationMessage(entry)}
+                </Link>
               </li>
             );
           })}

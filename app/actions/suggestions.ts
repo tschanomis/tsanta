@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { requireUser } from "@/lib/auth";
 import { isTheme, type Theme } from "@/app/suggestions/themes";
 import { createSuggestion, updateOwnSuggestion, deleteOwnSuggestion } from "@/lib/data/suggestions";
+import { notifySuggestionPosted } from "@/lib/item-notifications";
 
 export async function saveSuggestion(theme: Theme, id: string | null, form: FormData) {
   const user = await requireUser();
@@ -24,6 +25,7 @@ export async function saveSuggestion(theme: Theme, id: string | null, form: Form
     return "Impossible d’enregistrer le message. Réessaie plus tard.";
   }
   revalidatePath("/suggestions");
+  if (id === null) notifySuggestionPosted(user, theme);
   return "";
 }
 

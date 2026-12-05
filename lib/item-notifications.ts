@@ -1,5 +1,6 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
+import type { Theme } from "@/app/suggestions/themes";
 
 export type ItemNotification = {
   action: "added" | "edited" | "deleted" | "reserved" | "released";
@@ -9,44 +10,56 @@ export type ItemNotification = {
   isSection?: boolean;
 };
 
-type DeliveredNotification = ItemNotification & { ownerId: string };
+export type Notification =
+  | (ItemNotification & { ownerId: string })
+  | { actor: string; theme: Theme };
 
 type Subscription = {
   viewerId: string;
-  send: (notification: DeliveredNotification, id: string) => void;
+  send: (notification: Notification, id: string) => void;
 };
-type Entry = { id: string; ownerId: string; actorId: string; notification: ItemNotification };
+type Entry = { id: string; actorId: string; notification: Notification };
 const runtime = globalThis as typeof globalThis & {
-  santaItemNotifications?: { subscriptions: Set<Subscription>; recent: Entry[] };
+  santaNotifications?: { subscriptions: Set<Subscription>; recent: Entry[] };
 };
-const { subscriptions, recent } = (runtime.santaItemNotifications ??= {
+const { subscriptions, recent } = (runtime.santaNotifications ??= {
   subscriptions: new Set<Subscription>(),
   recent: [],
 });
 
-export function subscribeToItemNotifications(viewerId: string, afterId: string | null, send: Subscription["send"]) {
+function deliver({ id, actorId, notification }: Entry, { viewerId, send }: Subscription) {
+  if (viewerId === actorId || ("ownerId" in notification && viewerId === notification.ownerId)) return;
+  send(notification, id);
+}
+
+export function subscribeToNotifications(viewerId: string, afterId: string | null, send: Subscription["send"]) {
   const subscription = { viewerId, send };
   subscriptions.add(subscription);
   const start = recent.findIndex(({ id }) => id === afterId) + 1;
   for (const entry of recent.slice(start)) {
-    if (viewerId !== entry.ownerId && viewerId !== entry.actorId) {
-      send({ ...entry.notification, ownerId: entry.ownerId }, entry.id);
-    }
+    deliver(entry, subscription);
   }
   return () => { subscriptions.delete(subscription); };
 }
 
+type Actor = { id: string; name: string | null };
+
+function publish(actorId: string, notification: Notification) {
+  const entry = { id: randomUUID(), actorId, notification };
+  recent.push(entry);
+  if (recent.length > 20) recent.shift();
+  for (const subscription of subscriptions) deliver(entry, subscription);
+}
+
 export function notifyItemActivity(
-  actor: { id: string; name: string | null },
+  actor: Actor,
   action: ItemNotification["action"],
   title: string,
   { ownerId, ownerName, isSection }: { ownerId: string; ownerName?: string; isSection?: boolean },
 ) {
-  const notification = { action, title, ownerName, isSection, actor: actor.name?.trim() || "Nom non renseigné" };
-  const id = randomUUID();
-  recent.push({ id, ownerId, actorId: actor.id, notification });
-  if (recent.length > 20) recent.shift();
-  for (const { viewerId, send } of subscriptions) {
-    if (viewerId !== ownerId && viewerId !== actor.id) send({ ...notification, ownerId }, id);
-  }
+  publish(actor.id, { action, title, ownerId, ownerName, isSection, actor: actor.name?.trim() || "Nom non renseigné" });
+}
+
+export function notifySuggestionPosted(actor: Actor, theme: Theme) {
+  publish(actor.id, { theme, actor: actor.name?.trim() || "Nom non renseigné" });
 }
